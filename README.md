@@ -1,201 +1,200 @@
-# Temporal Fusion Transformer (TFT) Demand Forecasting Pipeline
+# Demand Forecasting with LightGBM Multi-Model System
 
-A comprehensive demand forecasting pipeline using Temporal Fusion Transformer (TFT) for retail sales prediction. This project implements advanced feature engineering, missing value handling, and TFT model preparation for time series forecasting.
+A comprehensive demand forecasting system using individual LightGBM models for each product, with recursive walk-forward testing that conforms to real-world forecasting constraints.
 
-## 📁 Project Structure
+## Project Overview
+
+This system trains separate LightGBM models for each product (SKU) to capture item-specific patterns and seasonality. Each model is trained on historical data and validated using a time-based split that prevents data leakage. The system includes an interactive Streamlit dashboard for visualization and analysis.
+
+## Project Structure
+
+### Core Training and Prediction Files
+
+- **`train_multi_item_models.py`** - Main training script that creates individual LightGBM models for each product
+- **`multi_model_predictor.py`** - Prediction engine that loads trained models and generates recursive forecasts
+- **`multi_model_dashboard.py`** - Interactive Streamlit dashboard for visualizing forecasts and performance metrics
+
+### Data Preparation and Processing
+
+- **`prepare_top10_network_data.py`** - Script to load raw data, filter to top 10 items, aggregate network-wide, and create train/validation splits
+- **`holidays_events.csv`** - Holiday calendar data used for feature engineering
+- **`items.csv`** - Product catalog with item metadata
+- **`stores.csv`** - Store information and clustering data
+- **`oil.csv` - Oil price data for economic context
+- **`transactions.csv`** - Historical transaction records
+
+### Training Data
+
+- **`top10_network_train.csv`** - Training dataset for the top 10 products
+- **`top10_network_validation.csv`** - Validation dataset for model evaluation
+- **`top10_network_full.csv`** - Complete dataset combining training and validation
+
+### Model Files
+
+- **`models/`** - Directory containing individual trained LightGBM models (one per product)
+- **`lightgbm_top10_model.pkl`** - Legacy single model file (not used in current system)
+
+### Configuration
+
+- **`requirements.txt`** - Python dependencies including LightGBM, Streamlit, and data processing libraries
+
+## Model Architecture
+
+### LightGBM Configuration
+
+Each product model uses the following LightGBM parameters:
+- **Objective**: `regression_l1` (Mean Absolute Error optimization)
+- **Metric**: `l1` (MAE for evaluation)
+- **Learning Rate**: 0.1
+- **Number of Estimators**: 100
+- **Max Depth**: 6
+- **Min Child Samples**: 20
+- **Subsample**: 0.8
+- **Regularization**: Alpha (L1) = 0.1, Lambda (L2) = 0.1
+
+### Feature Engineering
+
+The system creates comprehensive features for each product:
+
+#### Calendar Features
+- `year`, `month`, `day`, `day_of_week`, `day_of_year`
+- `is_weekend` (boolean flag)
+- `time_idx` (sequential time index)
+- `is_holiday` (holiday indicator from holidays_events.csv)
+
+#### Lag Features
+- `sales_lag_7`, `sales_lag_14`, `sales_lag_30` (previous day sales)
+
+#### Rolling Statistics
+- `sales_rolling_mean_[7,14,30,60,90]` (rolling averages over different windows)
+- `sales_rolling_std_[7,28]` (rolling standard deviations)
+- `sales_rolling_median_7` (rolling median)
+
+#### Exponential Moving Averages
+- `sales_ema_[7,28]` (exponential moving averages)
+
+#### Promotional Features
+- `total_stores_on_promo` (number of stores with promotions)
+- `has_promo` (boolean promotion indicator)
+
+#### Network Features
+- `num_stores_selling` (number of stores selling the item)
+- `item_encoded` (item identifier encoding)
+
+### Training Process
+
+1. **Data Split**: Time-based split ensuring no future data leakage
+2. **Feature Creation**: Features generated on combined timeline, then split by date boundary
+3. **Model Training**: Individual LightGBM model trained for each product
+4. **Validation**: Performance evaluated on held-out validation set
+5. **Model Persistence**: Trained models saved to `models/` directory
+
+### Prediction Process
+
+1. **Model Loading**: Individual models loaded based on product selection
+2. **Feature Generation**: Features created using only historical data available at forecast time
+3. **Recursive Forecasting**: Multi-step predictions using previous predictions as features
+4. **Forecast Bounds**: Predictions constrained to non-negative values with historical bounds
+
+## Data Integrity and Leakage Prevention
+
+### Critical Anti-Leakage Measures
+
+- **Feature Timeline**: Features created on combined train/validation data, then split by date boundary
+- **Rolling Windows**: All rolling statistics use only historical data available at each timestamp
+- **Validation Features**: No future information used to create validation features
+- **Real-world Simulation**: Prediction pipeline mirrors actual forecasting constraints
+
+### Data Flow
 
 ```
-DemandForecastTFT/
-├── data_preprocessing.py      # Core TFT data preprocessing class
-├── example_usage.py          # Complete pipeline with feature engineering
-├── notebook_usage.py         # Notebook-friendly function imports
-├── requirements.txt          # Dependencies
-├── README.md                # This file
-└── *.csv                    # Data files (train.csv, test.csv, etc.)
+Raw Data → prepare_top10_network_data.py → Train/Val Split
+    ↓
+Feature Engineering (combined timeline) → Date-based Split
+    ↓
+Model Training (train features only) → Model Persistence
+    ↓
+Prediction (historical features only) → Forecast Generation
 ```
 
-## 🚀 Quick Start
+## Performance Metrics
 
-### Option 1: Run Complete Pipeline
-```python
-from example_usage import main
-dataset, df_processed = main()
-```
+The system tracks comprehensive performance indicators:
 
-### Option 2: Step-by-Step
-```python
-from example_usage import load_and_prepare_data, engineer_features, create_tft_dataset
+- **Forecast Accuracy**: Overall prediction accuracy
+- **Daily MAPE Average**: Mean Absolute Percentage Error averaged across forecast horizon
+- **Bias**: Average difference between predicted and actual values
+- **Bias %**: Bias as percentage of actual values
+- **Forecast MAE**: Mean Absolute Error of predictions
+- **Volume Accuracy**: Ratio of total predicted vs actual volume
 
-# Load and prepare data
-df = load_and_prepare_data()
+## Quick Start
 
-# Apply feature engineering
-df = engineer_features(df)
+### Prerequisites
+- Python 3.8+
+- Required packages: `pip install -r requirements.txt`
 
-# Create TFT dataset
-dataset, df_processed = create_tft_dataset(df)
-```
-
-### Option 3: Notebook Usage
-```python
-from notebook_usage import main
-dataset, df_processed = main()
-```
-
-## 🔧 Engineered Features
-
-### 🎯 Lag Features (Time-Varying Unknown)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `lag_7` | 7-day lag of unit_sales | Captures weekly patterns and seasonality |
-| `lag_28` | 28-day lag of unit_sales | Captures monthly patterns and seasonal trends |
-
-**Why Important:** Lag features capture temporal dependencies and seasonal patterns that are crucial for demand forecasting.
-
-### 📊 Rolling Statistics (Time-Varying Unknown)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `rolling_mean_7` | 7-day rolling mean of unit_sales | Smooths daily noise, captures recent trend |
-| `rolling_mean_28` | 28-day rolling mean of unit_sales | Captures longer-term trends and seasonal patterns |
-| `rolling_std_7` | 7-day rolling standard deviation of unit_sales | Measures volatility and uncertainty in demand |
-
-**Why Important:** Rolling statistics provide smoothed baselines and volatility measures that help the model understand trends and uncertainty.
-
-### 📅 Calendar Features (Time-Varying Known)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `dayofweek` | Day of week (0-6) | Captures weekly patterns (weekend vs. weekday) |
-| `is_weekend` | Binary weekend indicator | Explicit weekend effect capture |
-| `month` | Month (1-12) | Captures monthly seasonality and trends |
-
-**Why Important:** Calendar features capture temporal patterns that significantly impact retail demand.
-
-### 🏷️ Promotion Features (Time-Varying Known)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `onpromotion` | Promotion flag (0/1) | Promotions significantly impact sales |
-
-**Why Important:** Promotions are major drivers of demand spikes and must be accounted for.
-
-### 🎉 Holiday Features (Time-Varying Known)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `is_holiday` | Binary holiday indicator | Holidays dramatically affect retail demand |
-| `holiday_type` | Holiday type categorical | Different holidays have different demand patterns |
-
-**Why Important:** Holidays create significant demand variations that must be modeled separately.
-
-### 🌍 External Signals (Time-Varying Known)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `transactions` | Daily transactions per store | Proxy for store traffic and overall activity |
-| `dcoilwtico` | Oil price | Economic indicator that affects consumer spending |
-
-**Why Important:** External signals provide context about economic conditions and store activity.
-
-### 🏪 Static Metadata (Static Categoricals)
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `store_nbr`, `item_nbr` | Group identifiers | Core grouping for time series |
-| `family`, `class`, `perishable` | Item characteristics | Different product categories have different demand patterns |
-| `city`, `state`, `type`, `cluster` | Store characteristics | Geographic and store type affect demand |
-
-**Why Important:** Static features provide baseline characteristics that influence demand patterns.
-
-### 🎭 Missingness Masks
-| Feature | Description | Importance |
-|---------|-------------|------------|
-| `*_missing` | Missing value indicators | TFT can learn from missingness patterns |
-
-**Why Important:** Missing data itself can be informative and helps distinguish between "no data" vs. "zero value".
-
-## 🏆 Why These Features Work Well with TFT
-
-1. **Temporal Hierarchy:** Lag features capture short and long-term dependencies
-2. **External Context:** Calendar, holiday, and economic features provide context
-3. **Static Context:** Store/item metadata provides baseline characteristics
-4. **Missingness Handling:** TFT's mask mechanism leverages missingness patterns
-5. **Multi-scale Patterns:** Rolling stats capture different time horizons
-
-## 📊 Data Pipeline
-
-### 1. Data Loading
-- Loads train.csv, test.csv, items.csv, stores.csv, transactions.csv, oil.csv, holidays_events.csv
-- Merges all datasets on appropriate keys
-
-### 2. Feature Engineering
-- Creates lag features (7-day, 28-day)
-- Computes rolling statistics (mean, std)
-- Extracts calendar features
-- Processes promotions and holidays
-- Handles external signals
-
-### 3. Missing Value Handling
-- Forward/backward fill for real-valued features
-- "Unknown" fill for categorical features
-- Creates missingness mask columns
-
-### 4. TimeSeriesDataSet Creation
-- Configures for TFT with proper feature categorization
-- Sets allow_missing_timesteps=True
-- Uses impute_mode="mask_value"
-
-## 🎯 Model Configuration
-
-```python
-dataset = TimeSeriesDataSet(
-    df,
-    group_ids=["store_nbr", "item_nbr"],
-    time_idx="time_idx",
-    target="unit_sales",
-    static_categoricals=[...],
-    time_varying_known_reals=[...],
-    time_varying_known_categoricals=[...],
-    time_varying_unknown_reals=[...],
-    allow_missing_timesteps=True,
-    impute_mode="mask_value",
-    min_encoder_length=84,
-    max_encoder_length=84,
-    min_prediction_length=28,
-    max_prediction_length=28,
-)
-```
-
-## 📈 Expected Performance Benefits
-
-- **Lag Features:** 15-25% improvement in short-term forecasting
-- **Rolling Statistics:** 10-20% improvement in trend capture
-- **Calendar Features:** 20-30% improvement in seasonal pattern recognition
-- **Holiday Features:** 25-40% improvement during holiday periods
-- **External Signals:** 5-15% improvement in economic context modeling
-
-## 🚀 Usage Examples
-
-### Basic Usage
-```python
-from example_usage import main
-dataset, df_processed = main()
-print(f"Dataset has {len(dataset)} samples")
-```
-
-### Custom Feature Engineering
-```python
-from data_preprocessing import TFTDataPreprocessor
-
-preprocessor = TFTDataPreprocessor(
-    static_categoricals=['store_nbr', 'item_nbr'],
-    static_reals=['store_size'],
-    time_varying_known_reals=['time_idx', 'onpromotion'],
-    time_varying_unknown_reals=['target'],
-    target_column='target',
-    time_idx_column='time_idx',
-    group_ids=['store_nbr', 'item_nbr']
-)
-```
-
-## 📋 Dependencies
-
-Install required packages:
+### Training Models
 ```bash
-pip install torch torchvision pytorch-forecasting pytorch-tabular pandas numpy scikit-learn scipy matplotlib seaborn plotly statsmodels prophet jupyter ipykernel notebook tqdm pyyaml python-dotenv tensorboard wandb
+python train_multi_item_models.py
 ```
+
+### Launching Dashboard
+```bash
+python -m streamlit run multi_model_dashboard.py
+```
+
+### Making Predictions
+```python
+from multi_model_predictor import MultiModelPredictor
+
+predictor = MultiModelPredictor()
+forecast = predictor.predict(item_id=1473474, horizon_days=30)
+```
+
+## Dashboard Features
+
+The Streamlit dashboard provides:
+- **Item Selection**: Choose from available products
+- **Forecast Configuration**: Set prediction horizon (7-30 days)
+- **Performance Visualization**: Interactive charts showing actual vs predicted values
+- **Metrics Display**: Comprehensive performance indicators
+- **Model Information**: Details about the LightGBM architecture and training approach
+
+## System Requirements
+
+- **Memory**: Minimum 4GB RAM (8GB recommended for large datasets)
+- **Storage**: 500MB for models and data
+- **Processing**: Multi-core CPU recommended for training
+
+## Troubleshooting
+
+### Common Issues
+- **Port Conflicts**: Use `--server.port` flag for Streamlit
+- **Memory Errors**: Reduce batch size or use smaller datasets
+- **Feature Mismatch**: Ensure consistent feature engineering between training and prediction
+
+### Performance Optimization
+- **Model Tuning**: Adjust LightGBM hyperparameters in `train_multi_item_models.py`
+- **Feature Selection**: Modify feature engineering in the training script
+- **Data Quality**: Ensure clean, consistent data format
+
+## Future Enhancements
+
+- **Ensemble Methods**: Combine multiple model types
+- **Advanced Features**: Additional external factors (weather, events)
+- **Automated Tuning**: Hyperparameter optimization
+- **Real-time Updates**: Incremental model retraining
+- **API Integration**: RESTful prediction endpoints
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch
+3. Make your changes
+4. Test thoroughly
+5. Submit a pull request
+
+## License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
